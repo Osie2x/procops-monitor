@@ -1,0 +1,165 @@
+import { db } from "@workspace/db";
+import {
+  productionRecordsTable,
+  processHealthScoresTable,
+  anomalyFlagsTable,
+  teamAlertsTable,
+  routingHistoryTable,
+} from "@workspace/db";
+import { sql, eq } from "drizzle-orm";
+import { routeAnomalyToTeam } from "./routing";
+import { logger } from "./logger";
+
+const ANOMALY_TYPES = [
+  "tolerance_breach",
+  "missing_field",
+  "out_of_range",
+  "duplicate_id",
+  "invalid_part_number",
+] as const;
+
+const PART_PREFIXES = ["MC-", "EL-", "HY-", "PR-", "AS-"];
+const LINE_IDS = ["LINE-A1", "LINE-A2", "LINE-B1", "LINE-B2", "LINE-C1"];
+const DEFECT_CODES = ["M001", "M002", "E001", "E002", "P001", null, null, null];
+
+function lcgRand(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = Math.imul(1664525, s) + 1013904223;
+    s = s >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function formatDate(d: Date): string {
+  return d.toISOString().split("T")[0];
+}
+
+type RoutedTeamType = "QC" | "Mechanical" | "Electrical" | "Process Engineering" | "none";
+
+export async function seedHistoricalData(): Promise<void> {
+  const existing = await db.select().from(processHealthScoresTable).limit(1);
+  if (existing.length > 0) {
+    logger.info("Historical data already seeded — skipping");
+    return;
+  }
+
+  logger.info("Seeding 30 days of historical production data...");
+
+  const today = new Date();
+  const rand = lcgRand(42);
+
+  for (let daysAgo = 29; daysAgo >= 0; daysAgo--) {
+    const date = new Date(today);
+    date.setDate(today.getDate() - daysAgo);
+    const dateStr = formatDate(date);
+
+    const dailyRecordCount = 800 + Math.floor(rand() * 400);
+    const baseAnomalyRate = 0.04 + rand() * 0.12;
+    const flaggedCount = Math.floor(dailyRecordCount * baseAnomalyRate);
+    const complianceRate = Math.min(0.99, 1 - baseAnomalyRate + rand() * 0.02);
+    const healthScore = Math.min(
+      99,
+      Math.max(40, 100 - baseAnomalyRate * 100 * 2 + rand() * 5 - 2.5)
+    );
+
+    await db.insert(processHealthScoresTable).values({
+      scoreDate: dateStr,
+      healthScore: parseFloat(healthScore.toFixed(2)),
+      totalRecords: dailyRecordCount,
+      flaggedRecords: flaggedCount,
+      anomalyRate: parseFloat(baseAnomalyRate.toFixed(4)),
+      complianceRate: parseFloat(complianceRate.toFixed(4)),
+      avgCycleTimeMs: 2200 + Math.floor(rand() * 800),
+    });
+
+    const flaggedIndices = new Set<number>();
+    while (flaggedIndices.size < Math.min(flaggedCount, 40)) {
+      flaggedIndices.add(Math.floor(rand() * 100));
+    }
+
+    for (let i = 0; i < 100; i++) {
+      const isFlagged = flaggedIndices.has(i);
+      const anomalyType = isFlagged
+        ? ANOMALY_TYPES[Math.floor(rand() * ANOMALY_TYPES.length)]
+        : "none";
+      const anomalyScore = isFlagged
+        ? parseFloat((0.5 + rand() * 0.5).toFixed(4))
+        : parseFloat((rand() * 0.15).toFixed(4));
+      const nominal = 25 + rand() * 50;
+      const tolerance = 0.5 + rand() * 1.5;
+      const partPrefix = PART_PREFIXES[Math.floor(rand() * PART_PREFIXES.length)];
+      const partNumber = `${partPrefix}${1000 + Math.floor(rand() * 9000)}`;
+      const defectCode = isFlagged
+        ? DEFECT_CODES[Math.floor(rand() * DEFECT_CODES.length)]
+        : null;
+
+      const [record] = await db
+        .insert(productionRecordsTable)
+        .values({
+          batchDate: dateStr,
+          partNumber,
+          lineId: LINE_IDS[Math.floor(rand() * LINE_IDS.length)],
+          operatorId: `OP-${100 + Math.floor(rand() * 50)}`,
+          measuredValue: parseFloat((nominal + (rand() - 0.5) * tolerance * 3).toFixed(3)),
+          nominalValue: parseFloat(nominal.toFixed(3)),
+          toleranceUpper: parseFloat((nominal + tolerance).toFixed(3)),
+          toleranceLower: parseFloat((nominal - tolerance).toFixed(3)),
+          cycleTimeMs: 1800 + Math.floor(rand() * 1200),
+          defectCode,
+          isFlagged,
+          anomalyScore,
+          anomalyType,
+          passedValidation: !isFlagged,
+          routedTeam: "none" as RoutedTeamType,
+        })
+        .returning();
+
+      if (isFlagged && record) {
+        const decision = routeAnomalyToTeam({
+          anomalyType,
+          anomalyScore,
+          defectCode,
+          partNumber,
+        });
+
+        await db
+          .update(productionRecordsTable)
+          .set({ routedTeam: decision.team as RoutedTeamType })
+          .where(eq(productionRecordsTable.id, record.id));
+
+        await db.insert(anomalyFlagsTable).values({
+          productionRecordId: record.id,
+          flagDate: dateStr,
+          anomalyType,
+          anomalyScore,
+          description: decision.reason,
+        });
+
+        await db.insert(teamAlertsTable).values({
+          productionRecordId: record.id,
+          team: decision.team,
+          alertType: anomalyType,
+          severity: decision.severity,
+          message: decision.reason,
+          acknowledged: daysAgo > 2,
+        });
+
+        await db.insert(routingHistoryTable).values({
+          productionRecordId: record.id,
+          routedTeam: decision.team,
+          routingReason: decision.reason,
+          anomalyType,
+          anomalyScore,
+        });
+      }
+    }
+  }
+
+  logger.info("Historical data seeding complete");
+}
+
+export async function getDbStats(): Promise<void> {
+  const [{ count }] = await db.select({ count: sql<number>`count(*)` }).from(processHealthScoresTable);
+  logger.info({ healthScoreDays: count }, "Database stats");
+}

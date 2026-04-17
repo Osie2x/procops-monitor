@@ -3,13 +3,17 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Intelligent Business Process Automation & Monitoring System API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: dashboard
+    description: Dashboard KPI and analytics endpoints
+  - name: alerts
+    description: Alert routing endpoints
 paths:
   /healthz:
     get:
@@ -24,6 +28,109 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get today's process summary
+      description: Returns today's health score, total records processed, anomaly rate, and compliance rate
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  /dashboard/health-trend:
+    get:
+      operationId: getHealthTrend
+      tags: [dashboard]
+      summary: Get 30-day health score trend
+      description: Returns daily health scores for the last 30 days
+      responses:
+        "200":
+          description: Health trend data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HealthTrendPoint"
+
+  /dashboard/anomalies:
+    get:
+      operationId: getAnomalySummary
+      tags: [dashboard]
+      summary: Get anomaly breakdown
+      description: Returns anomaly counts by type and by team for the last 30 days
+      responses:
+        "200":
+          description: Anomaly summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnomalySummary"
+
+  /dashboard/exceptions:
+    get:
+      operationId: getExceptionQueue
+      tags: [dashboard]
+      summary: Get current exception queue
+      description: Returns flagged records with their team assignments
+      responses:
+        "200":
+          description: Exception queue
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExceptionRecord"
+
+  /dashboard/throughput:
+    get:
+      operationId: getThroughput
+      tags: [dashboard]
+      summary: Get daily throughput
+      description: Returns daily record counts for the last 30 days
+      responses:
+        "200":
+          description: Throughput data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ThroughputPoint"
+
+  /alerts/route:
+    post:
+      operationId: routeAlert
+      tags: [alerts]
+      summary: Route a flagged record to the appropriate team
+      description: Accepts a flagged record payload, runs routing logic, and logs the decision
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RouteAlertRequest"
+      responses:
+        "200":
+          description: Routing decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RouteAlertResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +141,191 @@ components:
       required:
         - status
 
+    DashboardSummary:
+      type: object
+      properties:
+        scoreDate:
+          type: string
+        healthScore:
+          type: number
+        totalRecords:
+          type: integer
+        flaggedRecords:
+          type: integer
+        anomalyRate:
+          type: number
+        complianceRate:
+          type: number
+        avgCycleTimeMs:
+          type: ["number", "null"]
+        manualReportingReductionPct:
+          type: number
+      required:
+        - scoreDate
+        - healthScore
+        - totalRecords
+        - flaggedRecords
+        - anomalyRate
+        - complianceRate
+        - avgCycleTimeMs
+        - manualReportingReductionPct
+
+    HealthTrendPoint:
+      type: object
+      properties:
+        scoreDate:
+          type: string
+        healthScore:
+          type: number
+        anomalyRate:
+          type: number
+        complianceRate:
+          type: number
+        totalRecords:
+          type: integer
+      required:
+        - scoreDate
+        - healthScore
+        - anomalyRate
+        - complianceRate
+        - totalRecords
+
+    AnomalyByType:
+      type: object
+      properties:
+        anomalyType:
+          type: string
+        count:
+          type: integer
+      required:
+        - anomalyType
+        - count
+
+    AnomalyByTeam:
+      type: object
+      properties:
+        team:
+          type: string
+        count:
+          type: integer
+        openAlerts:
+          type: integer
+      required:
+        - team
+        - count
+        - openAlerts
+
+    AnomalySummary:
+      type: object
+      properties:
+        byType:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnomalyByType"
+        byTeam:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnomalyByTeam"
+        totalFlagged:
+          type: integer
+        totalResolved:
+          type: integer
+      required:
+        - byType
+        - byTeam
+        - totalFlagged
+        - totalResolved
+
+    ExceptionRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+        partNumber:
+          type: string
+        lineId:
+          type: string
+        anomalyType:
+          type: string
+        anomalyScore:
+          type: number
+        routedTeam:
+          type: string
+        severity:
+          type: string
+        batchDate:
+          type: string
+        defectCode:
+          type: ["string", "null"]
+      required:
+        - id
+        - partNumber
+        - lineId
+        - anomalyType
+        - anomalyScore
+        - routedTeam
+        - severity
+        - batchDate
+        - defectCode
+
+    ThroughputPoint:
+      type: object
+      properties:
+        batchDate:
+          type: string
+        totalRecords:
+          type: integer
+        flaggedRecords:
+          type: integer
+        passRate:
+          type: number
+      required:
+        - batchDate
+        - totalRecords
+        - flaggedRecords
+        - passRate
+
+    RouteAlertRequest:
+      type: object
+      properties:
+        productionRecordId:
+          type: integer
+        partNumber:
+          type: string
+        anomalyType:
+          type: string
+        anomalyScore:
+          type: number
+        defectCode:
+          type: ["string", "null"]
+      required:
+        - productionRecordId
+        - partNumber
+        - anomalyType
+        - anomalyScore
+        - defectCode
+
+    RouteAlertResponse:
+      type: object
+      properties:
+        routedTeam:
+          type: string
+        routingReason:
+          type: string
+        severity:
+          type: string
+        alertId:
+          type: integer
+      required:
+        - routedTeam
+        - routingReason
+        - severity
+        - alertId
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
