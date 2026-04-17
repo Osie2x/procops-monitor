@@ -117,6 +117,7 @@ router.get("/dashboard/anomalies", async (req, res): Promise<void> => {
         openAlerts: sql<number>`cast(count(*) filter (where not acknowledged) as integer)`,
       })
       .from(teamAlertsTable)
+      .where(gte(sql`date(${teamAlertsTable.createdAt})`, thirtyDaysAgo))
       .groupBy(teamAlertsTable.team)
       .orderBy(desc(sql`count(*)`));
 
