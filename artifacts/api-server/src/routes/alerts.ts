@@ -59,7 +59,7 @@ router.post("/alerts/route", async (req, res): Promise<void> => {
     // Close any existing open alerts for this record before creating the new routing
     await tx
       .update(teamAlertsTable)
-      .set({ acknowledged: true })
+      .set({ acknowledged: true, acknowledgedAt: new Date() })
       .where(
         and(
           eq(teamAlertsTable.productionRecordId, productionRecordId),

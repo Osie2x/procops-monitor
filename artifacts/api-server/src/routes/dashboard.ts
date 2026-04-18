@@ -114,10 +114,11 @@ router.get("/dashboard/anomalies", async (req, res): Promise<void> => {
       .select({
         team: teamAlertsTable.team,
         count: sql<number>`cast(count(*) as integer)`,
-        openAlerts: sql<number>`cast(count(*) filter (where not acknowledged) as integer)`,
+        openAlerts: sql<number>`cast(count(*) filter (where not ${teamAlertsTable.acknowledged}) as integer)`,
       })
       .from(teamAlertsTable)
-      .where(gte(sql`date(${teamAlertsTable.createdAt})`, thirtyDaysAgo))
+      .innerJoin(productionRecordsTable, eq(teamAlertsTable.productionRecordId, productionRecordsTable.id))
+      .where(gte(productionRecordsTable.batchDate, thirtyDaysAgo))
       .groupBy(teamAlertsTable.team)
       .orderBy(desc(sql`count(*)`));
 
