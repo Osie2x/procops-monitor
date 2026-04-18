@@ -77,29 +77,32 @@ export async function seedHistoricalData(): Promise<void> {
     date.setDate(today.getDate() - daysAgo);
     const dateStr = formatDate(date);
 
-    const dailyRecordCount = 800 + Math.floor(rand() * 400);
     const baseAnomalyRate = 0.04 + rand() * 0.12;
-    const flaggedCount = Math.floor(dailyRecordCount * baseAnomalyRate);
     const complianceRate = Math.min(0.99, 1 - baseAnomalyRate + rand() * 0.02);
     const healthScore = Math.min(
       99,
       Math.max(40, 100 - baseAnomalyRate * 100 * 2 + rand() * 5 - 2.5)
     );
 
+    // flaggedIndices tracks which of the 100 records per day are flagged.
+    // totalRecords = 100 to stay consistent with the actual records inserted.
+    const recordsPerDay = 100;
+    const flaggedIndices = new Set<number>();
+    const targetFlagged = Math.round(recordsPerDay * baseAnomalyRate);
+    while (flaggedIndices.size < Math.min(targetFlagged, 40)) {
+      flaggedIndices.add(Math.floor(rand() * recordsPerDay));
+    }
+    const flaggedCount = flaggedIndices.size;
+
     await db.insert(processHealthScoresTable).values({
       scoreDate: dateStr,
       healthScore: parseFloat(healthScore.toFixed(2)),
-      totalRecords: dailyRecordCount,
+      totalRecords: recordsPerDay,
       flaggedRecords: flaggedCount,
-      anomalyRate: parseFloat(baseAnomalyRate.toFixed(4)),
+      anomalyRate: parseFloat((flaggedCount / recordsPerDay).toFixed(4)),
       complianceRate: parseFloat(complianceRate.toFixed(4)),
       avgCycleTimeMs: 2200 + Math.floor(rand() * 800),
     });
-
-    const flaggedIndices = new Set<number>();
-    while (flaggedIndices.size < Math.min(flaggedCount, 40)) {
-      flaggedIndices.add(Math.floor(rand() * 100));
-    }
 
     for (let i = 0; i < 100; i++) {
       const isFlagged = flaggedIndices.has(i);

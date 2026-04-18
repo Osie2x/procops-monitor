@@ -18,19 +18,18 @@ router.post("/alerts/route", async (req, res): Promise<void> => {
     return;
   }
 
-  const { productionRecordId, partNumber, anomalyType, anomalyScore, defectCode } =
-    parsed.data;
+  const { productionRecordId } = parsed.data;
 
-  const decision = routeAnomalyToTeam({
-    anomalyType,
-    anomalyScore,
-    defectCode,
-    partNumber,
-  });
-
-  // Verify the production record exists and is actually flagged before routing
+  // Fetch authoritative record values from DB — routing uses DB state, not caller payload
   const [record] = await db
-    .select({ id: productionRecordsTable.id, isFlagged: productionRecordsTable.isFlagged })
+    .select({
+      id: productionRecordsTable.id,
+      isFlagged: productionRecordsTable.isFlagged,
+      partNumber: productionRecordsTable.partNumber,
+      anomalyType: productionRecordsTable.anomalyType,
+      anomalyScore: productionRecordsTable.anomalyScore,
+      defectCode: productionRecordsTable.defectCode,
+    })
     .from(productionRecordsTable)
     .where(eq(productionRecordsTable.id, productionRecordId))
     .limit(1);
@@ -47,6 +46,13 @@ router.post("/alerts/route", async (req, res): Promise<void> => {
     return;
   }
 
+  const decision = routeAnomalyToTeam({
+    anomalyType: record.anomalyType,
+    anomalyScore: record.anomalyScore,
+    defectCode: record.defectCode,
+    partNumber: record.partNumber,
+  });
+
   type RoutedTeamType = "QC" | "Mechanical" | "Electrical" | "Process Engineering" | "none";
 
   await db.transaction(async (tx) => {
@@ -61,7 +67,7 @@ router.post("/alerts/route", async (req, res): Promise<void> => {
         )
       );
 
-    // Update the production record's routed team
+    // Update the production record's routed team to reflect the new decision
     await tx
       .update(productionRecordsTable)
       .set({ routedTeam: decision.team as RoutedTeamType })
@@ -73,24 +79,24 @@ router.post("/alerts/route", async (req, res): Promise<void> => {
       .values({
         productionRecordId,
         team: decision.team,
-        alertType: anomalyType,
+        alertType: record.anomalyType,
         severity: decision.severity,
         message: decision.reason,
         acknowledged: false,
       })
       .returning();
 
-    // Append routing history audit trail
+    // Append audit trail entry
     await tx.insert(routingHistoryTable).values({
       productionRecordId,
       routedTeam: decision.team,
       routingReason: decision.reason,
-      anomalyType,
-      anomalyScore,
+      anomalyType: record.anomalyType,
+      anomalyScore: record.anomalyScore,
     });
 
     req.log.info(
-      { team: decision.team, severity: decision.severity, partNumber },
+      { team: decision.team, severity: decision.severity, partNumber: record.partNumber },
       "Alert routed"
     );
 
