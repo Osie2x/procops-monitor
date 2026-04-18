@@ -247,23 +247,23 @@ Once setup is complete, run these commands in order to verify every layer is wor
 
 ```bash
 # 1. Confirm API is healthy
-curl http://localhost:8080/api/health
+curl http://localhost:3000/api/health
 
 # 2. Verify 30-day seed data loaded
-curl "http://localhost:8080/api/dashboard/summary" | python3 -m json.tool
+curl "http://localhost:3000/api/dashboard/summary" | python3 -m json.tool
 
 # 3. Run ETL pipeline (generates today's records)
 cd etl && python pipeline.py
 
 # 4. Verify new records appear in the dashboard summary
-curl "http://localhost:8080/api/dashboard/summary" | python3 -m json.tool
+curl "http://localhost:3000/api/dashboard/summary" | python3 -m json.tool
 
 # 5. Generate the PDF health report
 python generate_report.py
 ls -lh reports/
 
 # 6. Exercise the alert routing endpoint (replace ID with a real flagged record)
-curl -X POST http://localhost:8080/api/alerts/route \
+curl -X POST http://localhost:3000/api/alerts/route \
   -H "Content-Type: application/json" \
   -d '{"productionRecordId": 1}'
 ```
