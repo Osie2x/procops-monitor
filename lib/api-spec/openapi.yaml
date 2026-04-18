@@ -110,7 +110,12 @@ paths:
       operationId: routeAlert
       tags: [alerts]
       summary: Route a flagged record to the appropriate team
-      description: Accepts a flagged record payload, runs routing logic, and logs the decision
+      description: >
+        Accepts a production record ID, fetches the record's anomaly data from the database,
+        runs the routing engine to determine the responsible team (QC / Mechanical / Electrical /
+        Process Engineering), closes any existing open alerts for that record, creates a new
+        team_alert, and appends an audit entry to routing_history. All routing decisions are
+        derived from DB-authoritative values rather than client-supplied payload fields.
       requestBody:
         required: true
         content:

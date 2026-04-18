@@ -6,7 +6,7 @@ import {
   teamAlertsTable,
   routingHistoryTable,
 } from "@workspace/db";
-import { sql, eq, gte } from "drizzle-orm";
+import { sql, eq, gte, inArray } from "drizzle-orm";
 import { routeAnomalyToTeam } from "./routing";
 import { logger } from "./logger";
 
@@ -43,7 +43,6 @@ export async function seedHistoricalData(): Promise<void> {
   thirtyDaysAgo.setDate(today.getDate() - 29);
   const thirtyDaysAgoStr = formatDate(thirtyDaysAgo);
 
-  // Fetch which dates in the last 30 days are already seeded
   const existing = await db
     .select({ scoreDate: processHealthScoresTable.scoreDate })
     .from(processHealthScoresTable)
@@ -68,7 +67,6 @@ export async function seedHistoricalData(): Promise<void> {
   logger.info("Seeding %d days of missing historical production data...", daysToSeed.length);
 
   const rand = lcgRand(42);
-  // Advance RNG to maintain deterministic data for any leading days already seeded.
   const firstDayIndex = 29 - (daysToSeed[0] ?? 29);
   for (let i = 0; i < firstDayIndex * 100 * 20; i++) rand();
 
@@ -84,8 +82,6 @@ export async function seedHistoricalData(): Promise<void> {
       Math.max(40, 100 - baseAnomalyRate * 100 * 2 + rand() * 5 - 2.5)
     );
 
-    // flaggedIndices tracks which of the 100 records per day are flagged.
-    // totalRecords = 100 to stay consistent with the actual records inserted.
     const recordsPerDay = 100;
     const flaggedIndices = new Set<number>();
     const targetFlagged = Math.round(recordsPerDay * baseAnomalyRate);
@@ -104,81 +100,114 @@ export async function seedHistoricalData(): Promise<void> {
       avgCycleTimeMs: 2200 + Math.floor(rand() * 800),
     });
 
-    for (let i = 0; i < 100; i++) {
+    // Build all record payloads first so we can batch-insert them
+    const recordPayloads: (typeof productionRecordsTable.$inferInsert)[] = [];
+    const perRecordMeta: {
+      isFlagged: boolean;
+      anomalyType: string;
+      anomalyScore: number;
+      defectCode: string | null;
+      partNumber: string;
+    }[] = [];
+
+    for (let i = 0; i < recordsPerDay; i++) {
       const isFlagged = flaggedIndices.has(i);
       const anomalyType = isFlagged
-        ? ANOMALY_TYPES[Math.floor(rand() * ANOMALY_TYPES.length)]
+        ? ANOMALY_TYPES[Math.floor(rand() * ANOMALY_TYPES.length)]!
         : "none";
       const anomalyScore = isFlagged
         ? parseFloat((0.5 + rand() * 0.5).toFixed(4))
         : parseFloat((rand() * 0.15).toFixed(4));
       const nominal = 25 + rand() * 50;
       const tolerance = 0.5 + rand() * 1.5;
-      const partPrefix = PART_PREFIXES[Math.floor(rand() * PART_PREFIXES.length)];
+      const partPrefix = PART_PREFIXES[Math.floor(rand() * PART_PREFIXES.length)]!;
       const partNumber = `${partPrefix}${1000 + Math.floor(rand() * 9000)}`;
       const defectCode = isFlagged
-        ? DEFECT_CODES[Math.floor(rand() * DEFECT_CODES.length)]
+        ? (DEFECT_CODES[Math.floor(rand() * DEFECT_CODES.length)] ?? null)
         : null;
 
-      const [record] = await db
-        .insert(productionRecordsTable)
-        .values({
-          batchDate: dateStr,
-          partNumber,
-          lineId: LINE_IDS[Math.floor(rand() * LINE_IDS.length)],
-          operatorId: `OP-${100 + Math.floor(rand() * 50)}`,
-          measuredValue: parseFloat((nominal + (rand() - 0.5) * tolerance * 3).toFixed(3)),
-          nominalValue: parseFloat(nominal.toFixed(3)),
-          toleranceUpper: parseFloat((nominal + tolerance).toFixed(3)),
-          toleranceLower: parseFloat((nominal - tolerance).toFixed(3)),
-          cycleTimeMs: 1800 + Math.floor(rand() * 1200),
-          defectCode,
-          isFlagged,
-          anomalyScore,
-          anomalyType,
-          passedValidation: !isFlagged,
-          routedTeam: "none" as RoutedTeamType,
-        })
-        .returning();
-
-      if (isFlagged && record) {
-        const decision = routeAnomalyToTeam({
-          anomalyType,
-          anomalyScore,
-          defectCode,
-          partNumber,
-        });
-
-        await db
-          .update(productionRecordsTable)
-          .set({ routedTeam: decision.team as RoutedTeamType })
-          .where(eq(productionRecordsTable.id, record.id));
-
-        await db.insert(anomalyFlagsTable).values({
-          productionRecordId: record.id,
-          flagDate: dateStr,
-          anomalyType,
-          anomalyScore,
-          description: decision.reason,
-        });
-
-        await db.insert(teamAlertsTable).values({
-          productionRecordId: record.id,
-          team: decision.team,
-          alertType: anomalyType,
-          severity: decision.severity,
-          message: decision.reason,
-          acknowledged: daysAgo > 2,
-        });
-
-        await db.insert(routingHistoryTable).values({
-          productionRecordId: record.id,
-          routedTeam: decision.team,
-          routingReason: decision.reason,
-          anomalyType,
-          anomalyScore,
-        });
+      let routedTeam: RoutedTeamType = "none";
+      if (isFlagged) {
+        const decision = routeAnomalyToTeam({ anomalyType, anomalyScore, defectCode, partNumber });
+        routedTeam = decision.team as RoutedTeamType;
       }
+
+      recordPayloads.push({
+        batchDate: dateStr,
+        partNumber,
+        lineId: LINE_IDS[Math.floor(rand() * LINE_IDS.length)]!,
+        operatorId: `OP-${100 + Math.floor(rand() * 50)}`,
+        measuredValue: parseFloat((nominal + (rand() - 0.5) * tolerance * 3).toFixed(3)),
+        nominalValue: parseFloat(nominal.toFixed(3)),
+        toleranceUpper: parseFloat((nominal + tolerance).toFixed(3)),
+        toleranceLower: parseFloat((nominal - tolerance).toFixed(3)),
+        cycleTimeMs: 1800 + Math.floor(rand() * 1200),
+        defectCode,
+        isFlagged,
+        anomalyScore,
+        anomalyType,
+        passedValidation: !isFlagged,
+        routedTeam,
+      });
+      perRecordMeta.push({ isFlagged, anomalyType, anomalyScore, defectCode, partNumber });
+    }
+
+    // Batch insert all records for the day in one round-trip
+    const insertedRecords = await db
+      .insert(productionRecordsTable)
+      .values(recordPayloads)
+      .returning({ id: productionRecordsTable.id });
+
+    // Collect payloads for flagged-record child tables
+    const anomalyFlagPayloads: (typeof anomalyFlagsTable.$inferInsert)[] = [];
+    const teamAlertPayloads: (typeof teamAlertsTable.$inferInsert)[] = [];
+    const routingHistoryPayloads: (typeof routingHistoryTable.$inferInsert)[] = [];
+
+    for (let i = 0; i < insertedRecords.length; i++) {
+      const meta = perRecordMeta[i]!;
+      const record = insertedRecords[i]!;
+      if (!meta.isFlagged) continue;
+
+      const decision = routeAnomalyToTeam({
+        anomalyType: meta.anomalyType,
+        anomalyScore: meta.anomalyScore,
+        defectCode: meta.defectCode,
+        partNumber: meta.partNumber,
+      });
+
+      anomalyFlagPayloads.push({
+        productionRecordId: record.id,
+        flagDate: dateStr,
+        anomalyType: meta.anomalyType,
+        anomalyScore: meta.anomalyScore,
+        description: decision.reason,
+      });
+
+      teamAlertPayloads.push({
+        productionRecordId: record.id,
+        team: decision.team,
+        alertType: meta.anomalyType,
+        severity: decision.severity,
+        message: decision.reason,
+        acknowledged: daysAgo > 2,
+      });
+
+      routingHistoryPayloads.push({
+        productionRecordId: record.id,
+        routedTeam: decision.team,
+        routingReason: decision.reason,
+        anomalyType: meta.anomalyType,
+        anomalyScore: meta.anomalyScore,
+      });
+    }
+
+    // Batch insert all child records in parallel — three round-trips instead of N×3
+    if (anomalyFlagPayloads.length > 0) {
+      await Promise.all([
+        db.insert(anomalyFlagsTable).values(anomalyFlagPayloads),
+        db.insert(teamAlertsTable).values(teamAlertPayloads),
+        db.insert(routingHistoryTable).values(routingHistoryPayloads),
+      ]);
     }
   }
 
