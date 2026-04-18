@@ -274,6 +274,139 @@ export default function Dashboard() {
         </Card>
       </div>
 
+      {/* Anomaly Rate & Compliance Rate Trend */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card className="shadow-sm" data-testid="chart-anomaly-trend">
+          <CardHeader>
+            <CardTitle>Anomaly Rate Trend (30 Days)</CardTitle>
+            <CardDescription>Daily percentage of flagged records</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="h-[250px] w-full">
+              {loadingTrend ? <Skeleton className="w-full h-full" /> : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={healthTrend} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+                    <XAxis
+                      dataKey="scoreDate"
+                      tickFormatter={(val) => format(parseISO(val), 'MMM d')}
+                      axisLine={false} tickLine={false}
+                      tick={{ fill: '#6b7280', fontSize: 12 }} dy={10}
+                    />
+                    <YAxis
+                      tickFormatter={(v) => `${(v * 100).toFixed(0)}%`}
+                      axisLine={false} tickLine={false}
+                      tick={{ fill: '#6b7280', fontSize: 12 }} dx={-10}
+                    />
+                    <Tooltip
+                      contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                      labelFormatter={(val) => format(parseISO(val as string), 'MMM d, yyyy')}
+                      formatter={(val: number) => [`${(val * 100).toFixed(2)}%`, 'Anomaly Rate']}
+                    />
+                    <Line type="monotone" dataKey="anomalyRate" stroke="#ef4444" strokeWidth={2} dot={false} activeDot={{ r: 5 }} name="Anomaly Rate" />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="shadow-sm" data-testid="chart-compliance-trend">
+          <CardHeader>
+            <CardTitle>Compliance Rate Trend (30 Days)</CardTitle>
+            <CardDescription>Daily percentage of records passing validation</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="h-[250px] w-full">
+              {loadingTrend ? <Skeleton className="w-full h-full" /> : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={healthTrend} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+                    <XAxis
+                      dataKey="scoreDate"
+                      tickFormatter={(val) => format(parseISO(val), 'MMM d')}
+                      axisLine={false} tickLine={false}
+                      tick={{ fill: '#6b7280', fontSize: 12 }} dy={10}
+                    />
+                    <YAxis
+                      domain={[0.7, 1]}
+                      tickFormatter={(v) => `${(v * 100).toFixed(0)}%`}
+                      axisLine={false} tickLine={false}
+                      tick={{ fill: '#6b7280', fontSize: 12 }} dx={-10}
+                    />
+                    <Tooltip
+                      contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                      labelFormatter={(val) => format(parseISO(val as string), 'MMM d, yyyy')}
+                      formatter={(val: number) => [`${(val * 100).toFixed(2)}%`, 'Compliance Rate']}
+                    />
+                    <Line type="monotone" dataKey="complianceRate" stroke="#10b981" strokeWidth={2} dot={false} activeDot={{ r: 5 }} name="Compliance Rate" />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Top Flagged Record Types */}
+      <Card className="shadow-sm" data-testid="top-flagged-types">
+        <CardHeader>
+          <CardTitle>Top Flagged Record Types (30 Days)</CardTitle>
+          <CardDescription>Anomaly type breakdown with count and share of total flags</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loadingAnomalies ? (
+            <div className="space-y-3">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : (
+            <div className="rounded-md border">
+              <Table data-testid="flagged-types-table">
+                <TableHeader className="bg-muted/50">
+                  <TableRow>
+                    <TableHead>Anomaly Type</TableHead>
+                    <TableHead className="text-right">Count</TableHead>
+                    <TableHead className="text-right">% of Total Flagged</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {anomalies && anomalies.byType.length > 0 ? (
+                    anomalies.byType.map((row, i) => {
+                      const pct = anomalies.totalFlagged > 0
+                        ? ((row.count / anomalies.totalFlagged) * 100).toFixed(1)
+                        : "0.0";
+                      return (
+                        <TableRow key={row.anomalyType}>
+                          <TableCell className="font-medium">
+                            <span className="flex items-center gap-2">
+                              <span
+                                className="inline-block w-2.5 h-2.5 rounded-full"
+                                style={{ background: COLORS[i % COLORS.length] }}
+                              />
+                              {row.anomalyType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-right font-mono">{row.count.toLocaleString()}</TableCell>
+                          <TableCell className="text-right text-muted-foreground">{pct}%</TableCell>
+                        </TableRow>
+                      );
+                    })
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={3} className="h-16 text-center text-muted-foreground">
+                        No flagged records in the last 30 days.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Exception Queue */}
       <Card className="shadow-sm" data-testid="exception-queue">
         <CardHeader className="flex flex-row items-center justify-between">

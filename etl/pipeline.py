@@ -472,7 +472,7 @@ def persist_results(
         for r in records
     ]
 
-    execute_values(
+    inserted = execute_values(
         cur,
         """
         INSERT INTO production_records
@@ -486,7 +486,6 @@ def persist_results(
         record_tuples,
         fetch=True,
     )
-    inserted = cur.fetchall()
 
     # Map part_number → inserted id for flagged records
     # (simplified: match by order)
