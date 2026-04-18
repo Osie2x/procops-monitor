@@ -241,6 +241,37 @@ python etl/generate_report.py
 
 ---
 
+## End-to-End Smoke Test
+
+Once setup is complete, run these commands in order to verify every layer is working:
+
+```bash
+# 1. Confirm API is healthy
+curl http://localhost:8080/api/health
+
+# 2. Verify 30-day seed data loaded
+curl "http://localhost:8080/api/dashboard/summary" | python3 -m json.tool
+
+# 3. Run ETL pipeline (generates today's records)
+cd etl && python pipeline.py
+
+# 4. Verify new records appear in the dashboard summary
+curl "http://localhost:8080/api/dashboard/summary" | python3 -m json.tool
+
+# 5. Generate the PDF health report
+python generate_report.py
+ls -lh reports/
+
+# 6. Exercise the alert routing endpoint (replace ID with a real flagged record)
+curl -X POST http://localhost:8080/api/alerts/route \
+  -H "Content-Type: application/json" \
+  -d '{"productionRecordId": 1}'
+```
+
+Then open `http://localhost:5173` to confirm the dashboard charts and exception queue reflect the new data.
+
+---
+
 ## Example Output
 
 ### ETL pipeline run
