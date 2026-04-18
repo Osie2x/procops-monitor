@@ -17,7 +17,10 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, 
   BarChart, Bar, PieChart, Pie, Cell, Legend
 } from "recharts";
-import { format, parseISO } from "date-fns";
+const fmtShort = (iso: string) =>
+  new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const fmtLong = (iso: string) =>
+  new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 export default function Dashboard() {
   const { data: summary, isLoading: loadingSummary } = useGetDashboardSummary();
@@ -145,7 +148,7 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
                     <XAxis 
                       dataKey="scoreDate" 
-                      tickFormatter={(val) => format(parseISO(val), 'MMM d')}
+                      tickFormatter={(val) => fmtShort(val)}
                       axisLine={false}
                       tickLine={false}
                       tick={{ fill: '#6b7280', fontSize: 12 }}
@@ -160,7 +163,7 @@ export default function Dashboard() {
                     />
                     <Tooltip 
                       contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                      labelFormatter={(val) => format(parseISO(val as string), 'MMM d, yyyy')}
+                      labelFormatter={(val) => fmtLong(val as string)}
                     />
                     <Line type="monotone" dataKey="healthScore" stroke="#3b82f6" strokeWidth={3} dot={false} activeDot={{ r: 6 }} name="Health Score" />
                     <Line type="step" dataKey={() => 85} stroke="#10b981" strokeWidth={2} strokeDasharray="5 5" name="Target" dot={false} />
@@ -185,7 +188,7 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
                     <XAxis 
                       dataKey="batchDate" 
-                      tickFormatter={(val) => format(parseISO(val), 'MMM d')}
+                      tickFormatter={(val) => fmtShort(val)}
                       axisLine={false}
                       tickLine={false}
                       tick={{ fill: '#6b7280', fontSize: 12 }}
@@ -199,7 +202,7 @@ export default function Dashboard() {
                     />
                     <Tooltip 
                       contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                      labelFormatter={(val) => format(parseISO(val as string), 'MMM d, yyyy')}
+                      labelFormatter={(val) => fmtLong(val as string)}
                     />
                     <Bar dataKey="totalRecords" fill="#94a3b8" radius={[4, 4, 0, 0]} name="Total Records" />
                     <Bar dataKey="flaggedRecords" fill="#ef4444" radius={[4, 4, 0, 0]} name="Flagged" />
@@ -283,7 +286,7 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
                     <XAxis
                       dataKey="scoreDate"
-                      tickFormatter={(val) => format(parseISO(val), 'MMM d')}
+                      tickFormatter={(val) => fmtShort(val)}
                       axisLine={false} tickLine={false}
                       tick={{ fill: '#6b7280', fontSize: 12 }} dy={10}
                     />
@@ -294,7 +297,7 @@ export default function Dashboard() {
                     />
                     <Tooltip
                       contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                      labelFormatter={(val) => format(parseISO(val as string), 'MMM d, yyyy')}
+                      labelFormatter={(val) => fmtLong(val as string)}
                       formatter={(val: number) => [`${(val * 100).toFixed(2)}%`, 'Anomaly Rate']}
                     />
                     <Line type="monotone" dataKey="anomalyRate" stroke="#ef4444" strokeWidth={2} dot={false} activeDot={{ r: 5 }} name="Anomaly Rate" />
@@ -318,7 +321,7 @@ export default function Dashboard() {
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
                     <XAxis
                       dataKey="scoreDate"
-                      tickFormatter={(val) => format(parseISO(val), 'MMM d')}
+                      tickFormatter={(val) => fmtShort(val)}
                       axisLine={false} tickLine={false}
                       tick={{ fill: '#6b7280', fontSize: 12 }} dy={10}
                     />
@@ -330,7 +333,7 @@ export default function Dashboard() {
                     />
                     <Tooltip
                       contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                      labelFormatter={(val) => format(parseISO(val as string), 'MMM d, yyyy')}
+                      labelFormatter={(val) => fmtLong(val as string)}
                       formatter={(val: number) => [`${(val * 100).toFixed(2)}%`, 'Compliance Rate']}
                     />
                     <Line type="monotone" dataKey="complianceRate" stroke="#10b981" strokeWidth={2} dot={false} activeDot={{ r: 5 }} name="Compliance Rate" />
