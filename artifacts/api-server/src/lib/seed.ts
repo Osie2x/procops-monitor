@@ -6,7 +6,7 @@ import {
   teamAlertsTable,
   routingHistoryTable,
 } from "@workspace/db";
-import { sql, eq, gte, inArray } from "drizzle-orm";
+import { sql, gte } from "drizzle-orm";
 import { routeAnomalyToTeam } from "./routing";
 import { logger } from "./logger";
 
@@ -90,16 +90,6 @@ export async function seedHistoricalData(): Promise<void> {
     }
     const flaggedCount = flaggedIndices.size;
 
-    await db.insert(processHealthScoresTable).values({
-      scoreDate: dateStr,
-      healthScore: parseFloat(healthScore.toFixed(2)),
-      totalRecords: recordsPerDay,
-      flaggedRecords: flaggedCount,
-      anomalyRate: parseFloat((flaggedCount / recordsPerDay).toFixed(4)),
-      complianceRate: parseFloat(complianceRate.toFixed(4)),
-      avgCycleTimeMs: 2200 + Math.floor(rand() * 800),
-    });
-
     // Build all record payloads first so we can batch-insert them
     const recordPayloads: (typeof productionRecordsTable.$inferInsert)[] = [];
     const perRecordMeta: {
@@ -152,63 +142,72 @@ export async function seedHistoricalData(): Promise<void> {
       perRecordMeta.push({ isFlagged, anomalyType, anomalyScore, defectCode, partNumber });
     }
 
-    // Batch insert all records for the day in one round-trip
-    const insertedRecords = await db
-      .insert(productionRecordsTable)
-      .values(recordPayloads)
-      .returning({ id: productionRecordsTable.id });
-
-    // Collect payloads for flagged-record child tables
-    const anomalyFlagPayloads: (typeof anomalyFlagsTable.$inferInsert)[] = [];
-    const teamAlertPayloads: (typeof teamAlertsTable.$inferInsert)[] = [];
-    const routingHistoryPayloads: (typeof routingHistoryTable.$inferInsert)[] = [];
-
-    for (let i = 0; i < insertedRecords.length; i++) {
-      const meta = perRecordMeta[i]!;
-      const record = insertedRecords[i]!;
-      if (!meta.isFlagged) continue;
-
-      const decision = routeAnomalyToTeam({
-        anomalyType: meta.anomalyType,
-        anomalyScore: meta.anomalyScore,
-        defectCode: meta.defectCode,
-        partNumber: meta.partNumber,
+    // Wrap each day's inserts in a transaction so a partial failure never leaves
+    // process_health_scores written but child-table data missing.
+    await db.transaction(async (tx) => {
+      await tx.insert(processHealthScoresTable).values({
+        scoreDate: dateStr,
+        healthScore: parseFloat(healthScore.toFixed(2)),
+        totalRecords: recordsPerDay,
+        flaggedRecords: flaggedCount,
+        anomalyRate: parseFloat((flaggedCount / recordsPerDay).toFixed(4)),
+        complianceRate: parseFloat(complianceRate.toFixed(4)),
+        avgCycleTimeMs: 2200 + Math.floor(rand() * 800),
       });
 
-      anomalyFlagPayloads.push({
-        productionRecordId: record.id,
-        flagDate: dateStr,
-        anomalyType: meta.anomalyType,
-        anomalyScore: meta.anomalyScore,
-        description: decision.reason,
-      });
+      const insertedRecords = await tx
+        .insert(productionRecordsTable)
+        .values(recordPayloads)
+        .returning({ id: productionRecordsTable.id });
 
-      teamAlertPayloads.push({
-        productionRecordId: record.id,
-        team: decision.team,
-        alertType: meta.anomalyType,
-        severity: decision.severity,
-        message: decision.reason,
-        acknowledged: daysAgo > 2,
-      });
+      const anomalyFlagPayloads: (typeof anomalyFlagsTable.$inferInsert)[] = [];
+      const teamAlertPayloads: (typeof teamAlertsTable.$inferInsert)[] = [];
+      const routingHistoryPayloads: (typeof routingHistoryTable.$inferInsert)[] = [];
 
-      routingHistoryPayloads.push({
-        productionRecordId: record.id,
-        routedTeam: decision.team,
-        routingReason: decision.reason,
-        anomalyType: meta.anomalyType,
-        anomalyScore: meta.anomalyScore,
-      });
-    }
+      for (let i = 0; i < insertedRecords.length; i++) {
+        const meta = perRecordMeta[i]!;
+        const record = insertedRecords[i]!;
+        if (!meta.isFlagged) continue;
 
-    // Batch insert all child records in parallel — three round-trips instead of N×3
-    if (anomalyFlagPayloads.length > 0) {
-      await Promise.all([
-        db.insert(anomalyFlagsTable).values(anomalyFlagPayloads),
-        db.insert(teamAlertsTable).values(teamAlertPayloads),
-        db.insert(routingHistoryTable).values(routingHistoryPayloads),
-      ]);
-    }
+        const decision = routeAnomalyToTeam({
+          anomalyType: meta.anomalyType,
+          anomalyScore: meta.anomalyScore,
+          defectCode: meta.defectCode,
+          partNumber: meta.partNumber,
+        });
+
+        anomalyFlagPayloads.push({
+          productionRecordId: record.id,
+          flagDate: dateStr,
+          anomalyType: meta.anomalyType,
+          anomalyScore: meta.anomalyScore,
+          description: decision.reason,
+        });
+
+        teamAlertPayloads.push({
+          productionRecordId: record.id,
+          team: decision.team,
+          alertType: meta.anomalyType,
+          severity: decision.severity,
+          message: decision.reason,
+          acknowledged: daysAgo > 2,
+        });
+
+        routingHistoryPayloads.push({
+          productionRecordId: record.id,
+          routedTeam: decision.team,
+          routingReason: decision.reason,
+          anomalyType: meta.anomalyType,
+          anomalyScore: meta.anomalyScore,
+        });
+      }
+
+      if (anomalyFlagPayloads.length > 0) {
+        await tx.insert(anomalyFlagsTable).values(anomalyFlagPayloads);
+        await tx.insert(teamAlertsTable).values(teamAlertPayloads);
+        await tx.insert(routingHistoryTable).values(routingHistoryPayloads);
+      }
+    });
   }
 
   logger.info("Historical data seeding complete");
