@@ -27,15 +27,9 @@ export default function Dashboard() {
   const { data: throughput, isLoading: loadingThroughput } = useGetThroughput();
   const routeAlert = useRouteAlert();
 
-  const handleRouteAlert = (recordId: number, partNumber: string, anomalyType: string, anomalyScore: number, defectCode: string | null) => {
+  const handleRouteAlert = (recordId: number) => {
     routeAlert.mutate({
-      data: {
-        productionRecordId: recordId,
-        partNumber,
-        anomalyType,
-        anomalyScore,
-        defectCode
-      }
+      data: { productionRecordId: recordId }
     }, {
       onSuccess: () => {
         refetchExceptions();
@@ -468,7 +462,7 @@ export default function Dashboard() {
                             variant="outline" 
                             size="sm" 
                             data-testid={`button-route-${record.id}`}
-                            onClick={() => handleRouteAlert(record.id, record.partNumber, record.anomalyType, record.anomalyScore, record.defectCode)}
+                            onClick={() => handleRouteAlert(record.id)}
                             disabled={routeAlert.isPending}
                           >
                             {routeAlert.isPending ? "Routing..." : "Re-Route"}
