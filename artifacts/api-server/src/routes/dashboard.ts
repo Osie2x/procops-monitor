@@ -19,7 +19,7 @@ const router: IRouter = Router();
 
 function getThirtyDaysAgo(): string {
   const d = new Date();
-  d.setDate(d.getDate() - 30);
+  d.setDate(d.getDate() - 29);
   return d.toISOString().split("T")[0];
 }
 
