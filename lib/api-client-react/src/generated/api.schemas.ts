@@ -69,11 +69,6 @@ export interface ThroughputPoint {
 
 export interface RouteAlertRequest {
   productionRecordId: number;
-  partNumber: string;
-  anomalyType: string;
-  anomalyScore: number;
-  /** @nullable */
-  defectCode: string | null;
 }
 
 export interface RouteAlertResponse {

@@ -32,6 +32,9 @@ from enum import Enum
 import psycopg2
 from psycopg2.extras import execute_values
 from faker import Faker
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # ---------------------------------------------------------------------------
 # Configuration

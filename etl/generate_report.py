@@ -22,6 +22,7 @@ import sys
 from datetime import date, datetime
 
 import psycopg2
+from dotenv import load_dotenv
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -31,6 +32,8 @@ from reportlab.platypus import (
     HRFlowable, KeepTogether,
 )
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
+
+load_dotenv()
 
 # ---------------------------------------------------------------------------
 # Configuration

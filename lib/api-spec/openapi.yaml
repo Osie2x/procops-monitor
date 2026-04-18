@@ -290,20 +290,8 @@ components:
       properties:
         productionRecordId:
           type: integer
-        partNumber:
-          type: string
-        anomalyType:
-          type: string
-        anomalyScore:
-          type: number
-        defectCode:
-          type: ["string", "null"]
       required:
         - productionRecordId
-        - partNumber
-        - anomalyType
-        - anomalyScore
-        - defectCode
 
     RouteAlertResponse:
       type: object
