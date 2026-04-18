@@ -154,37 +154,31 @@ router.get("/dashboard/exceptions", async (req, res): Promise<void> => {
   try {
     const thirtyDaysAgo = getThirtyDaysAgo();
 
-    const rows = await db
-      .select({
-        id: productionRecordsTable.id,
-        partNumber: productionRecordsTable.partNumber,
-        lineId: productionRecordsTable.lineId,
-        anomalyType: productionRecordsTable.anomalyType,
-        anomalyScore: productionRecordsTable.anomalyScore,
-        routedTeam: productionRecordsTable.routedTeam,
-        batchDate: productionRecordsTable.batchDate,
-        defectCode: productionRecordsTable.defectCode,
-        severity: teamAlertsTable.severity,
-      })
-      .from(productionRecordsTable)
-      .innerJoin(
-        teamAlertsTable,
-        eq(teamAlertsTable.productionRecordId, productionRecordsTable.id)
-      )
-      .where(
-        and(
-          eq(productionRecordsTable.isFlagged, true),
-          gte(productionRecordsTable.batchDate, thirtyDaysAgo),
-          eq(teamAlertsTable.acknowledged, false)
-        )
-      )
-      .orderBy(
-        desc(productionRecordsTable.anomalyScore),
-        desc(productionRecordsTable.batchDate)
-      )
-      .limit(100);
+    // Use DISTINCT ON to return one row per production record (latest active alert only).
+    // This prevents duplicate exception rows after a re-route operation.
+    const rows = await db.execute(sql`
+      SELECT DISTINCT ON (pr.id)
+        pr.id,
+        pr.part_number   AS "partNumber",
+        pr.line_id       AS "lineId",
+        pr.anomaly_type  AS "anomalyType",
+        pr.anomaly_score AS "anomalyScore",
+        pr.routed_team   AS "routedTeam",
+        pr.batch_date    AS "batchDate",
+        pr.defect_code   AS "defectCode",
+        ta.severity
+      FROM production_records pr
+      INNER JOIN team_alerts ta
+        ON ta.production_record_id = pr.id
+       AND ta.acknowledged = false
+      WHERE
+        pr.is_flagged = true
+        AND pr.batch_date >= ${thirtyDaysAgo}
+      ORDER BY pr.id, ta.created_at DESC
+      LIMIT 100
+    `);
 
-    res.json(GetExceptionQueueResponse.parse(rows));
+    res.json(GetExceptionQueueResponse.parse(rows.rows));
   } catch (err) {
     req.log.error({ err }, "Error fetching exception queue");
     res.status(500).json({ error: "Internal server error" });

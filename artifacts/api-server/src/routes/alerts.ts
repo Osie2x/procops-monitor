@@ -1,6 +1,11 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { teamAlertsTable, routingHistoryTable } from "@workspace/db";
+import {
+  teamAlertsTable,
+  routingHistoryTable,
+  productionRecordsTable,
+} from "@workspace/db";
+import { eq, and } from "drizzle-orm";
 import { RouteAlertBody, RouteAlertResponse } from "@workspace/api-zod";
 import { routeAnomalyToTeam } from "../lib/routing";
 
@@ -23,39 +28,62 @@ router.post("/alerts/route", async (req, res): Promise<void> => {
     partNumber,
   });
 
-  const [alert] = await db
-    .insert(teamAlertsTable)
-    .values({
+  type RoutedTeamType = "QC" | "Mechanical" | "Electrical" | "Process Engineering" | "none";
+
+  await db.transaction(async (tx) => {
+    // Close any existing open alerts for this record before creating the new routing
+    await tx
+      .update(teamAlertsTable)
+      .set({ acknowledged: true })
+      .where(
+        and(
+          eq(teamAlertsTable.productionRecordId, productionRecordId),
+          eq(teamAlertsTable.acknowledged, false)
+        )
+      );
+
+    // Update the production record's routed team
+    await tx
+      .update(productionRecordsTable)
+      .set({ routedTeam: decision.team as RoutedTeamType })
+      .where(eq(productionRecordsTable.id, productionRecordId));
+
+    // Insert the new active alert
+    const [alert] = await tx
+      .insert(teamAlertsTable)
+      .values({
+        productionRecordId,
+        team: decision.team,
+        alertType: anomalyType,
+        severity: decision.severity,
+        message: decision.reason,
+        acknowledged: false,
+      })
+      .returning();
+
+    // Append routing history audit trail
+    await tx.insert(routingHistoryTable).values({
       productionRecordId,
-      team: decision.team,
-      alertType: anomalyType,
-      severity: decision.severity,
-      message: decision.reason,
-      acknowledged: false,
-    })
-    .returning();
-
-  await db.insert(routingHistoryTable).values({
-    productionRecordId,
-    routedTeam: decision.team,
-    routingReason: decision.reason,
-    anomalyType,
-    anomalyScore,
-  });
-
-  req.log.info(
-    { team: decision.team, severity: decision.severity, partNumber },
-    "Alert routed"
-  );
-
-  res.json(
-    RouteAlertResponse.parse({
       routedTeam: decision.team,
       routingReason: decision.reason,
-      severity: decision.severity,
-      alertId: alert.id,
-    })
-  );
+      anomalyType,
+      anomalyScore,
+    });
+
+    req.log.info(
+      { team: decision.team, severity: decision.severity, partNumber },
+      "Alert routed"
+    );
+
+    res.json(
+      RouteAlertResponse.parse({
+        routedTeam: decision.team,
+        routingReason: decision.reason,
+        severity: decision.severity,
+        alertId: alert.id,
+      })
+    );
+  });
 });
 
 export default router;
