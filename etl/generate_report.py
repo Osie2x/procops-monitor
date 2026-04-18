@@ -117,14 +117,23 @@ def fetch_anomaly_by_type(cur, report_date: str) -> list[dict]:
 
 
 def fetch_team_routing(cur, report_date: str) -> list[dict]:
+    """
+    Aggregate alert routing from team_alerts only (single source of truth).
+    Avoids overcounting caused by joining routing_history when reroutes exist.
+    Uses the most recent (MAX id) alert per production_record_id to deduplicate.
+    """
     cur.execute(
         """
         SELECT routed_team, COUNT(*) as total,
                SUM(CASE WHEN severity = 'critical' THEN 1 ELSE 0 END) as critical,
                SUM(CASE WHEN severity = 'high' THEN 1 ELSE 0 END) as high_count
-        FROM team_alerts ta
-        JOIN routing_history rh ON rh.production_record_id = ta.production_record_id
-        WHERE DATE(ta.created_at) = %s
+        FROM (
+            SELECT DISTINCT ON (production_record_id)
+                   team AS routed_team, severity
+            FROM team_alerts
+            WHERE DATE(created_at) = %s
+            ORDER BY production_record_id, id DESC
+        ) latest_alerts
         GROUP BY routed_team
         ORDER BY total DESC
         """,

@@ -28,6 +28,25 @@ router.post("/alerts/route", async (req, res): Promise<void> => {
     partNumber,
   });
 
+  // Verify the production record exists and is actually flagged before routing
+  const [record] = await db
+    .select({ id: productionRecordsTable.id, isFlagged: productionRecordsTable.isFlagged })
+    .from(productionRecordsTable)
+    .where(eq(productionRecordsTable.id, productionRecordId))
+    .limit(1);
+
+  if (!record) {
+    res.status(404).json({ error: `Production record ${productionRecordId} not found` });
+    return;
+  }
+
+  if (!record.isFlagged) {
+    res.status(422).json({
+      error: `Production record ${productionRecordId} is not flagged — only flagged records can be routed`,
+    });
+    return;
+  }
+
   type RoutedTeamType = "QC" | "Mechanical" | "Electrical" | "Process Engineering" | "none";
 
   await db.transaction(async (tx) => {

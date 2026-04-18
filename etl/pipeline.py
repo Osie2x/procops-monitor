@@ -575,7 +575,7 @@ def run_pipeline(
     batch_date: str,
     record_count: int = DEFAULT_RECORDS_PER_RUN,
     verbose: bool = False,
-) -> PipelineStats:
+) -> tuple[list[ProductionRecord], PipelineStats]:
     """
     End-to-end ETL pipeline execution.
     Returns a PipelineStats summary after processing.
