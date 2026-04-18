@@ -66,8 +66,8 @@ This system was built to demonstrate the engineering skills described in this re
 │  │  GET /health-trend    │   │  Anomaly breakdown             │     │
 │  │  GET /anomalies       │   │  Team routing summary          │     │
 │  │  GET /exceptions      │   │  Top flagged records           │     │
-│  │  GET /throughput      │   │  → reports/health_YYYY-MM-DD   │     │
-│  │  POST /alerts/route   │   │    .pdf (automated, no manual) │     │
+│  │  GET /throughput      │   │  → reports/daily_health_report │     │
+│  │  POST /alerts/route   │   │    _YYYY-MM-DD.pdf             │     │
 │  └───────────┬───────────┘   └────────────────────────────────┘     │
 │              │ React Query hooks                                     │
 │              ▼                                                       │
