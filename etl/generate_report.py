@@ -124,6 +124,8 @@ def fetch_team_routing(cur, report_date: str) -> list[dict]:
     Aggregate alert routing from team_alerts only (single source of truth).
     Avoids overcounting caused by joining routing_history when reroutes exist.
     Uses the most recent (MAX id) alert per production_record_id to deduplicate.
+    Filters by production_records.batch_date (business date) to avoid skew from
+    backfilled or rerouted records where team_alerts.created_at differs from batch date.
     """
     cur.execute(
         """
@@ -131,11 +133,12 @@ def fetch_team_routing(cur, report_date: str) -> list[dict]:
                SUM(CASE WHEN severity = 'critical' THEN 1 ELSE 0 END) as critical,
                SUM(CASE WHEN severity = 'high' THEN 1 ELSE 0 END) as high_count
         FROM (
-            SELECT DISTINCT ON (production_record_id)
-                   team AS routed_team, severity
-            FROM team_alerts
-            WHERE DATE(created_at) = %s
-            ORDER BY production_record_id, id DESC
+            SELECT DISTINCT ON (ta.production_record_id)
+                   ta.team AS routed_team, ta.severity
+            FROM team_alerts ta
+            JOIN production_records pr ON pr.id = ta.production_record_id
+            WHERE pr.batch_date = %s
+            ORDER BY ta.production_record_id, ta.id DESC
         ) latest_alerts
         GROUP BY routed_team
         ORDER BY total DESC

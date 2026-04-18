@@ -246,23 +246,23 @@ python etl/generate_report.py
 Once setup is complete, run these commands in order to verify every layer is working:
 
 ```bash
-# 1. Confirm API is healthy
-curl http://localhost:3000/api/health
+# 1. Confirm API is healthy (run from project root)
+curl http://localhost:3000/api/healthz
 
 # 2. Verify 30-day seed data loaded
 curl "http://localhost:3000/api/dashboard/summary" | python3 -m json.tool
 
-# 3. Run ETL pipeline (generates today's records)
-cd etl && python pipeline.py
+# 3. Run ETL pipeline — generates today's records (run from project root)
+python etl/pipeline.py
 
 # 4. Verify new records appear in the dashboard summary
 curl "http://localhost:3000/api/dashboard/summary" | python3 -m json.tool
 
-# 5. Generate the PDF health report
-python generate_report.py
+# 5. Generate the PDF health report (run from project root)
+python etl/generate_report.py
 ls -lh reports/
 
-# 6. Exercise the alert routing endpoint (replace ID with a real flagged record)
+# 6. Exercise the alert routing endpoint (replace ID with a real flagged record ID)
 curl -X POST http://localhost:3000/api/alerts/route \
   -H "Content-Type: application/json" \
   -d '{"productionRecordId": 1}'
