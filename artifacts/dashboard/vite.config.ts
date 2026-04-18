@@ -51,6 +51,17 @@ export default defineConfig({
       strict: true,
       deny: ["**/.*"],
     },
+    // Local dev proxy: routes /api requests to the Express API server.
+    // In Replit the platform proxy handles routing; outside Replit this
+    // bridges the Vite dev server (default 5173) to the API (default 3000).
+    ...(!process.env.REPL_ID && {
+      proxy: {
+        "/api": {
+          target: `http://localhost:${process.env.VITE_API_PORT ?? "3000"}`,
+          changeOrigin: true,
+        },
+      },
+    }),
   },
   preview: {
     port,

@@ -6,7 +6,7 @@ import {
   teamAlertsTable,
   routingHistoryTable,
 } from "@workspace/db";
-import { sql, eq } from "drizzle-orm";
+import { sql, eq, gte } from "drizzle-orm";
 import { routeAnomalyToTeam } from "./routing";
 import { logger } from "./logger";
 
@@ -38,18 +38,41 @@ function formatDate(d: Date): string {
 type RoutedTeamType = "QC" | "Mechanical" | "Electrical" | "Process Engineering" | "none";
 
 export async function seedHistoricalData(): Promise<void> {
-  const existing = await db.select().from(processHealthScoresTable).limit(1);
-  if (existing.length > 0) {
-    logger.info("Historical data already seeded — skipping");
+  const today = new Date();
+  const thirtyDaysAgo = new Date(today);
+  thirtyDaysAgo.setDate(today.getDate() - 29);
+  const thirtyDaysAgoStr = formatDate(thirtyDaysAgo);
+
+  // Fetch which dates in the last 30 days are already seeded
+  const existing = await db
+    .select({ scoreDate: processHealthScoresTable.scoreDate })
+    .from(processHealthScoresTable)
+    .where(gte(processHealthScoresTable.scoreDate, thirtyDaysAgoStr));
+
+  const seededDates = new Set(existing.map((r) => r.scoreDate));
+
+  const daysToSeed: number[] = [];
+  for (let daysAgo = 29; daysAgo >= 0; daysAgo--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - daysAgo);
+    if (!seededDates.has(formatDate(d))) {
+      daysToSeed.push(daysAgo);
+    }
+  }
+
+  if (daysToSeed.length === 0) {
+    logger.info("All 30 days of historical data already seeded — skipping");
     return;
   }
 
-  logger.info("Seeding 30 days of historical production data...");
+  logger.info("Seeding %d days of missing historical production data...", daysToSeed.length);
 
-  const today = new Date();
   const rand = lcgRand(42);
+  // Advance RNG to maintain deterministic data for any leading days already seeded.
+  const firstDayIndex = 29 - (daysToSeed[0] ?? 29);
+  for (let i = 0; i < firstDayIndex * 100 * 20; i++) rand();
 
-  for (let daysAgo = 29; daysAgo >= 0; daysAgo--) {
+  for (const daysAgo of daysToSeed) {
     const date = new Date(today);
     date.setDate(today.getDate() - daysAgo);
     const dateStr = formatDate(date);
